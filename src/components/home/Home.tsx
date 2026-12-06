@@ -18,7 +18,6 @@ import {
   type SuggestedUser,
 } from "../suggestedFriendsPanel/SuggestedFriendsPanel";
 
-
 interface PostAuthorLike {
   _id?: string;
   id?: string;
@@ -28,7 +27,6 @@ interface PostAuthorLike {
   email?: string;
   photo?: string;
 }
-
 
 const SAVED_POSTS_STORAGE_KEY = "ghusn_saved_posts";
 
@@ -41,6 +39,29 @@ function readSavedPostsFromStorage(): string[] {
   } catch {
     return [];
   }
+}
+
+function readStoredUserName(): string {
+  const directKeys = ["userName", "username", "name"];
+  for (const key of directKeys) {
+    const val = localStorage.getItem(key);
+    if (val && val.trim()) return val.trim();
+  }
+
+  const objectKeys = ["user", "userData", "profile"];
+  for (const key of objectKeys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as PostAuthorLike | null;
+      const nameVal = parsed?.name || parsed?.username;
+      if (nameVal && nameVal.trim()) return nameVal.trim();
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  return "";
 }
 
 export default function Home() {
@@ -319,8 +340,17 @@ export default function Home() {
     return true;
   });
 
-  const displayName = currentUser?.name || "zyad";
-  const firstName = displayName.split(" ")[0] || "zyad";
+  const resolvedUserName = (
+    currentUser?.name ||
+    currentUser?.username ||
+    readStoredUserName() ||
+    ""
+  ).trim();
+  const displayName = resolvedUserName || "User";
+  const firstName = resolvedUserName
+    ? resolvedUserName.split(/\s+/)[0]
+    : "there";
+
   const showPostsSkeleton =
     isLoadingPosts || (isFetchingPosts && allPosts.length === 0);
 

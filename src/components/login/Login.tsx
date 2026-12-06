@@ -134,7 +134,7 @@ export default function Login() {
           </motion.button>
         </div>
 
-        {/* Main Content Grid */}
+       
         <main className="w-full max-w-6xl mx-auto px-4 sm:px-8 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center z-10 my-auto">
           <div className="lg:col-span-7">
             <AuthShowcase />
@@ -207,7 +207,7 @@ export default function Login() {
                 className="mt-6 space-y-4"
                 noValidate
               >
-                {/* Email or username */}
+                {/* Email  */}
                 <motion.div
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -221,7 +221,7 @@ export default function Login() {
                         : "text-slate-700 dark:text-slate-300"
                     }`}
                   >
-                    Email or username
+                    Email 
                   </label>
                   <div className="relative">
                     <AtSign className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />

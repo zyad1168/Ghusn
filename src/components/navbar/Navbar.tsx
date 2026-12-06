@@ -10,6 +10,29 @@ import { useContext, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 
+function readStoredUserName(): string {
+  const directKeys = ["userName", "username", "name"];
+  for (const key of directKeys) {
+    const val = localStorage.getItem(key);
+    if (val && val.trim()) return val.trim();
+  }
+
+  const objectKeys = ["user", "userData", "profile"];
+  for (const key of objectKeys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { name?: string; username?: string } | null;
+      const nameVal = parsed?.name || parsed?.username;
+      if (nameVal && nameVal.trim()) return nameVal.trim();
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  return "";
+}
+
 export default function Navbar() {
   const { userToken, setUserToken } = useContext(AuthContext);
   const navigate = useNavigate();
@@ -69,7 +92,15 @@ export default function Navbar() {
     navigate("/login");
   }
 
-  const currentUser = profileRes?.data?.data?.user;
+  const currentUser = profileRes?.data?.data?.user ?? profileRes?.data?.user;
+  const resolvedName = (
+    currentUser?.name ||
+    currentUser?.username ||
+    readStoredUserName() ||
+    ""
+  ).trim();
+  const navFirstName = resolvedName ? resolvedName.split(/\s+/)[0] : "User";
+
   const isFeedActive = location.pathname === "/";
   const isProfileActive =
     location.pathname.startsWith("/profile") ||
@@ -142,11 +173,11 @@ export default function Navbar() {
                   currentUser?.photo ||
                   "https://pub-3cba56bacf9f4965bbb0989e07dada12.r2.dev/linkedPosts/default-profile.png"
                 }
-                alt={currentUser?.name || "User"}
+                alt={resolvedName || "User"}
                 className="w-8 h-8 rounded-full object-cover"
               />
               <span className="hidden sm:inline text-sm font-semibold text-slate-800">
-                {currentUser?.name?.split(" ")[0] || "zyad"}
+                {navFirstName}
               </span>
               <i className="fa-solid fa-bars text-xs text-slate-500"></i>
             </button>
