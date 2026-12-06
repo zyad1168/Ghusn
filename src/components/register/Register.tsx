@@ -8,43 +8,49 @@ import { Link, useNavigate } from "react-router-dom";
 import * as zod from "zod";
 import AuthShowcase, { GhusnLogo } from "../authShowcase/AuthShowcase";
 
+const passwordRulesMessage =
+  "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol (like @, #, $, !).";
 
 const registerSchema = zod
   .object({
     name: zod
       .string()
-      .nonempty("Name is required")
-      .min(3, "At least 3 characters")
-      .max(50, "At most 50 characters"),
+      .trim()
+      .nonempty("Please enter your full name.")
+      .min(3, "Your name must be at least 3 characters long.")
+      .max(50, "Your name can't be longer than 50 characters."),
     username: zod
       .string()
-      .nonempty("Username is required")
-      .min(3, "At least 3 characters")
-      .max(50, "At most 50 characters"),
+      .trim()
+      .nonempty("Please choose a username.")
+      .min(3, "Username must be at least 3 characters long.")
+      .max(50, "Username can't be longer than 50 characters.")
+      .regex(
+        /^[a-zA-Z0-9._]+$/,
+        "Username can only contain letters, numbers, dots (.), and underscores (_), with no spaces.",
+      ),
     email: zod
       .string()
-      .nonempty("Email is required")
-      .regex(
-        /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/,
-        "Invalid email format",
-      ),
+      .trim()
+      .nonempty("Please enter your email address.")
+      .email("Please enter a valid email address, like name@example.com."),
     password: zod
       .string()
-      .nonempty("Password is required")
+      .nonempty("Please create a password.")
+      .min(8, "Password must be at least 8 characters long.")
+      .regex(/[A-Z]/, "Add at least one uppercase letter (A–Z).")
+      .regex(/[a-z]/, "Add at least one lowercase letter (a–z).")
+      .regex(/\d/, "Add at least one number (0–9).")
       .regex(
-        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&^#()_\-+=])[A-Za-z\d@$!%*?&^#()_\-+=]{8,}$/,
-        "Should start with capital letter and include letters, numbers & symbols",
+        /[@$!%*?&^#()_\-+=]/,
+        "Add at least one special symbol (such as @, #, $, %, !, *).",
       ),
     rePassword: zod
       .string()
-      .nonempty("Password confirmation is required")
-      .regex(
-        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&^#()_\-+=])[A-Za-z\d@$!%*?&^#()_\-+=]{8,}$/,
-        "Should start with capital letter and include letters, numbers & symbols",
-      ),
+      .nonempty("Please confirm your password."),
     dateOfBirth: zod
       .string()
-      .nonempty("Birthday is required")
+      .nonempty("Please select your date of birth.")
       .refine((userDate) => {
         const birth = new Date(userDate);
         if (Number.isNaN(birth.getTime())) return false;
@@ -58,18 +64,55 @@ const registerSchema = zod
           age--;
         }
         return age >= 18;
-      }, "Age should be greater than or equal to 18"),
-    gender: zod
-      .string()
-      .nonempty("Please choose a gender")
-      .regex(/^(male|female)$/, "Invalid gender choice"),
+      }, "You must be at least 18 years old to create an account."),
+    gender: zod.enum(["male", "female"], {
+      message: "Please choose either Male or Female.",
+    }),
   })
   .refine((obj) => obj.password === obj.rePassword, {
     path: ["rePassword"],
-    message: "Password and confirmation do not match",
+    message: "The two passwords don't match. Please type the same password again.",
   });
 
 type RegisterFormValues = zod.infer<typeof registerSchema>;
+
+function getFriendlySignupError(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const apiMessage = String(error.response?.data?.message || "").trim();
+    const lower = apiMessage.toLowerCase();
+
+    if (!apiMessage) {
+      return "We couldn't reach the server. Please check your connection and try again.";
+    }
+    if (
+      lower.includes("email") &&
+      (lower.includes("exist") ||
+        lower.includes("already") ||
+        lower.includes("duplicate"))
+    ) {
+      return "This email address is already registered. Try logging in or use another email.";
+    }
+    if (
+      lower.includes("username") &&
+      (lower.includes("exist") ||
+        lower.includes("already") ||
+        lower.includes("taken") ||
+        lower.includes("duplicate"))
+    ) {
+      return "That username is already taken. Please pick a different one.";
+    }
+    if (
+      lower.includes("pattern") ||
+      lower.includes("regex") ||
+      lower.includes("validation")
+    ) {
+      return "Some of your details don't match the required format. Please check the highlighted fields.";
+    }
+    return apiMessage;
+  }
+
+  return "Something went wrong while creating your account. Please try again.";
+}
 
 export default function Register() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -86,7 +129,7 @@ export default function Register() {
     register,
     setValue,
     watch,
-    formState: { errors, touchedFields },
+    formState: { errors },
   } = useForm<RegisterFormValues>({
     defaultValues: {
       name: "",
@@ -95,9 +138,10 @@ export default function Register() {
       password: "",
       rePassword: "",
       dateOfBirth: "",
-      gender: "",
+      gender: undefined,
     },
     mode: "onBlur",
+    reValidateMode: "onChange",
     resolver: zodResolver(registerSchema),
   });
 
@@ -107,11 +151,21 @@ export default function Register() {
     setIsLoading(true);
     setErrorMessage(null);
 
+    const payload = {
+      ...values,
+      name: values.name.trim(),
+      username: values.username.trim(),
+      email: values.email.trim(),
+    };
+
     axios
-      .post("https://route-posts.routemisr.com/users/signup", values)
+      .post("https://route-posts.routemisr.com/users/signup", payload)
       .then((res) => {
         if (res.data?.data?.token) {
           localStorage.setItem("pendingToken", res.data.data.token);
+        }
+        if (payload.name) {
+          localStorage.setItem("userName", payload.name);
         }
         setIsResponseSuccess(true);
         setTimeout(() => {
@@ -120,12 +174,11 @@ export default function Register() {
         }, 1200);
       })
       .catch((error) => {
-        const msg =
-          error?.response?.data?.message || "Could not create account";
+        const msg = getFriendlySignupError(error);
         setErrorMessage(msg);
         setTimeout(() => {
           setErrorMessage(null);
-        }, 3000);
+        }, 4000);
       })
       .finally(() => {
         setIsLoading(false);
@@ -175,7 +228,7 @@ export default function Register() {
         {/* Main Content Grid */}
         <main className="w-full max-w-6xl mx-auto px-4 sm:px-8 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center z-10 my-auto">
           <div className="lg:col-span-7">
-            <AuthShowcase/>
+            <AuthShowcase />
           </div>
 
           <div className="lg:col-span-5 flex flex-col items-center">
@@ -248,11 +301,9 @@ export default function Register() {
                     type="text"
                     placeholder="Your name"
                     {...register("name")}
-                    className={fieldClass(
-                      Boolean(touchedFields.name && errors.name),
-                    )}
+                    className={fieldClass(Boolean(errors.name))}
                   />
-                  {touchedFields.name && errors.name && (
+                  {errors.name && (
                     <p className="mt-1 text-xs text-rose-500">
                       {errors.name.message}
                     </p>
@@ -270,13 +321,11 @@ export default function Register() {
                   </label>
                   <input
                     type="text"
-                    placeholder="Choose a unique username"
+                    placeholder="e.g. ahmed.ali_1"
                     {...register("username")}
-                    className={fieldClass(
-                      Boolean(touchedFields.username && errors.username),
-                    )}
+                    className={fieldClass(Boolean(errors.username))}
                   />
-                  {touchedFields.username && errors.username && (
+                  {errors.username && (
                     <p className="mt-1 text-xs text-rose-500">
                       {errors.username.message}
                     </p>
@@ -296,11 +345,9 @@ export default function Register() {
                     type="email"
                     placeholder="you@example.com"
                     {...register("email")}
-                    className={fieldClass(
-                      Boolean(touchedFields.email && errors.email),
-                    )}
+                    className={fieldClass(Boolean(errors.email))}
                   />
-                  {touchedFields.email && errors.email && (
+                  {errors.email && (
                     <p className="mt-1 text-xs text-rose-500">
                       {errors.email.message}
                     </p>
@@ -319,11 +366,9 @@ export default function Register() {
                   <div className="relative">
                     <input
                       type={showPassword ? "text" : "password"}
-                      placeholder="Create a password"
+                      placeholder="Create a strong password"
                       {...register("password")}
-                      className={`${fieldClass(
-                        Boolean(touchedFields.password && errors.password),
-                      )} pr-10`}
+                      className={`${fieldClass(Boolean(errors.password))} pr-10`}
                     />
                     <motion.button
                       type="button"
@@ -339,7 +384,10 @@ export default function Register() {
                       )}
                     </motion.button>
                   </div>
-                  {touchedFields.password && errors.password && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {passwordRulesMessage}
+                  </p>
+                  {errors.password && (
                     <p className="mt-1 text-xs text-rose-500">
                       {errors.password.message}
                     </p>
@@ -358,11 +406,9 @@ export default function Register() {
                   <div className="relative">
                     <input
                       type={showRePassword ? "text" : "password"}
-                      placeholder="Type it again"
+                      placeholder="Type your password again"
                       {...register("rePassword")}
-                      className={`${fieldClass(
-                        Boolean(touchedFields.rePassword && errors.rePassword),
-                      )} pr-10`}
+                      className={`${fieldClass(Boolean(errors.rePassword))} pr-10`}
                     />
                     <motion.button
                       type="button"
@@ -378,7 +424,7 @@ export default function Register() {
                       )}
                     </motion.button>
                   </div>
-                  {touchedFields.rePassword && errors.rePassword && (
+                  {errors.rePassword && (
                     <p className="mt-1 text-xs text-rose-500">
                       {errors.rePassword.message}
                     </p>
@@ -399,11 +445,9 @@ export default function Register() {
                     <input
                       type="date"
                       {...register("dateOfBirth")}
-                      className={fieldClass(
-                        Boolean(touchedFields.dateOfBirth && errors.dateOfBirth),
-                      )}
+                      className={fieldClass(Boolean(errors.dateOfBirth))}
                     />
-                    {touchedFields.dateOfBirth && errors.dateOfBirth && (
+                    {errors.dateOfBirth && (
                       <p className="mt-1 text-xs text-rose-500">
                         {errors.dateOfBirth.message}
                       </p>
@@ -440,7 +484,7 @@ export default function Register() {
                         );
                       })}
                     </div>
-                    {touchedFields.gender && errors.gender && (
+                    {errors.gender && (
                       <p className="mt-1 text-xs text-rose-500">
                         {errors.gender.message}
                       </p>
