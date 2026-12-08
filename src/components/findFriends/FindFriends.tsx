@@ -14,6 +14,10 @@ interface SuggestedUser extends User {
   followingCount?: number;
 }
 
+function getPersonId(person: SuggestedUser): string {
+  return String(person._id || person.id || "");
+}
+
 function extractUsersArray(payload: unknown): SuggestedUser[] {
   const root = payload as {
     data?:
@@ -26,7 +30,6 @@ function extractUsersArray(payload: unknown): SuggestedUser[] {
         };
     suggestions?: SuggestedUser[];
     users?: SuggestedUser[];
-    dataArray?: SuggestedUser[];
   };
 
   const candidates = [
@@ -48,6 +51,22 @@ function extractUsersArray(payload: unknown): SuggestedUser[] {
   return [];
 }
 
+function extractTotalPages(payload: unknown): number | undefined {
+  const root = payload as {
+    totalPages?: number;
+    pagination?: { totalPages?: number };
+    data?: { pagination?: { totalPages?: number }; totalPages?: number };
+  };
+
+  const val =
+    root?.data?.pagination?.totalPages ??
+    root?.pagination?.totalPages ??
+    root?.totalPages ??
+    root?.data?.totalPages;
+
+  return typeof val === "number" ? val : undefined;
+}
+
 export default function FindFriends() {
   const { userToken } = useContext(AuthContext);
   const token = userToken || localStorage.getItem("userToken");
@@ -60,13 +79,15 @@ export default function FindFriends() {
   const [allPeople, setAllPeople] = useState<SuggestedUser[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [isLoadingAllForSearch, setIsLoadingAllForSearch] = useState(false);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const fetchedAllPagesRef = useRef(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchTerm.trim());
-    }, 300);
+    }, 250);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
@@ -97,40 +118,6 @@ export default function FindFriends() {
     enabled: !!token,
   });
 
-  const { data: searchRes, isFetching: isSearching } = useQuery({
-    queryKey: ["findFriendsDirectorySearch", debouncedSearch],
-    queryFn: async () => {
-      const endpoints = [
-        {
-          url: "https://route-posts.routemisr.com/users",
-          params: { search: debouncedSearch, q: debouncedSearch, page: 1, limit: 50 },
-        },
-        {
-          url: "https://route-posts.routemisr.com/users/suggestions",
-          params: { search: debouncedSearch, q: debouncedSearch, page: 1, limit: 100 },
-        },
-      ];
-
-      for (const ep of endpoints) {
-        try {
-          const res = await axios.get(ep.url, {
-            params: ep.params,
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          const list = extractUsersArray(res.data);
-          if (list.length > 0) {
-            return list;
-          }
-        } catch {
-          // جرب المسار التالي لو الحالي مش متاح
-        }
-      }
-
-      return [];
-    },
-    enabled: !!token && debouncedSearch.length > 0,
-  });
-
   useEffect(() => {
     if (!batchRes) {
       if (page > 1) setHasMore(false);
@@ -141,35 +128,123 @@ export default function FindFriends() {
 
     if (list.length === 0) {
       setHasMore(false);
+      fetchedAllPagesRef.current = true;
       return;
     }
 
     setAllPeople((prev) => {
       if (page === 1) return list;
-      const existing = new Set(prev.map((p) => p._id || p.id));
-      const fresh = list.filter((p) => !existing.has(p._id || p.id));
+      const existing = new Set(prev.map((p) => getPersonId(p)).filter(Boolean));
+      const fresh = list.filter((p) => {
+        const id = getPersonId(p);
+        return id && !existing.has(id);
+      });
       if (fresh.length === 0) {
         setHasMore(false);
+        fetchedAllPagesRef.current = true;
         return prev;
       }
       return [...prev, ...fresh];
     });
 
-    const totalPages =
-      batchRes?.data?.pagination?.totalPages ??
-      batchRes?.pagination?.totalPages ??
-      batchRes?.totalPages;
-
+    const totalPages = extractTotalPages(batchRes);
     if (typeof totalPages === "number") {
-      if (page >= totalPages) setHasMore(false);
+      if (page >= totalPages) {
+        setHasMore(false);
+        fetchedAllPagesRef.current = true;
+      }
     } else if (list.length < 12) {
       setHasMore(false);
+      fetchedAllPagesRef.current = true;
     }
   }, [batchRes, page]);
 
   useEffect(() => {
+    if (!token || !debouncedSearch || !hasMore || fetchedAllPagesRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadRemainingPeople() {
+      setIsLoadingAllForSearch(true);
+      try {
+        let currentPage = page + 1;
+        const maxPages = 20;
+
+        while (!cancelled && currentPage <= maxPages) {
+          const res = await axios.get(
+            `https://route-posts.routemisr.com/users/suggestions?page=${currentPage}&limit=20`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+            },
+          );
+          if (cancelled) return;
+
+          const list = extractUsersArray(res.data);
+          if (list.length === 0) {
+            setHasMore(false);
+            fetchedAllPagesRef.current = true;
+            break;
+          }
+
+          let addedCount = 0;
+          setAllPeople((prev) => {
+            const existing = new Set(
+              prev.map((p) => getPersonId(p)).filter(Boolean),
+            );
+            const fresh = list.filter((p) => {
+              const id = getPersonId(p);
+              return id && !existing.has(id);
+            });
+            addedCount = fresh.length;
+            return addedCount > 0 ? [...prev, ...fresh] : prev;
+          });
+
+          const totalPages = extractTotalPages(res.data);
+          if (
+            addedCount === 0 ||
+            (typeof totalPages === "number" && currentPage >= totalPages) ||
+            list.length < 20
+          ) {
+            setHasMore(false);
+            fetchedAllPagesRef.current = true;
+            break;
+          }
+
+          setPage(currentPage);
+          currentPage += 1;
+        }
+      } catch {
+        if (!cancelled) {
+          setHasMore(false);
+          fetchedAllPagesRef.current = true;
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingAllForSearch(false);
+        }
+      }
+    }
+
+    loadRemainingPeople();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, debouncedSearch, hasMore, page]);
+
+  useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !hasMore || isFetching || debouncedSearch.length > 0) return;
+    if (
+      !node ||
+      !hasMore ||
+      isFetching ||
+      isLoadingAllForSearch ||
+      debouncedSearch.length > 0
+    ) {
+      return;
+    }
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -182,7 +257,7 @@ export default function FindFriends() {
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, isFetching, debouncedSearch]);
+  }, [hasMore, isFetching, isLoadingAllForSearch, debouncedSearch]);
 
   const { mutate: mutateFollow, isPending: isFollowingPending } = useMutation({
     mutationFn: (targetUserId: string) =>
@@ -208,38 +283,21 @@ export default function FindFriends() {
   });
 
   const currentUser: SuggestedUser | undefined = profileRes?.data?.data?.user;
-  const currentUserId = String(currentUser?._id || currentUser?.id || "");
+  const currentUserId = getPersonId(currentUser || {});
 
   const displayedPeople = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
 
-    if (q) {
-      const apiResults = Array.isArray(searchRes) ? searchRes : [];
-      const mergedMap = new Map<string, SuggestedUser>();
-
-      for (const person of [...apiResults, ...allPeople]) {
-        const id = String(person._id || person.id || "");
-        if (!id || dismissedIds.includes(id)) continue;
-        if (currentUserId && id === currentUserId) continue;
-        if (!mergedMap.has(id)) {
-          mergedMap.set(id, person);
-        }
-      }
-
-      return Array.from(mergedMap.values()).filter((person) => {
-        const nameMatch = person.name?.toLowerCase().includes(q);
-        const usernameMatch = person.username?.toLowerCase().includes(q);
-        return Boolean(nameMatch || usernameMatch);
-      });
-    }
-
     return allPeople.filter((person) => {
-      const id = String(person._id || person.id || "");
+      const id = getPersonId(person);
       if (!id || dismissedIds.includes(id)) return false;
       if (currentUserId && id === currentUserId) return false;
-      return true;
+      if (!q) return true;
+      const nameMatch = person.name?.toLowerCase().includes(q);
+      const usernameMatch = person.username?.toLowerCase().includes(q);
+      return Boolean(nameMatch || usernameMatch);
     });
-  }, [searchTerm, searchRes, allPeople, dismissedIds, currentUserId]);
+  }, [allPeople, searchTerm, dismissedIds, currentUserId]);
 
   function handleInviteClick() {
     navigator.clipboard?.writeText(window.location.origin);
@@ -256,8 +314,7 @@ export default function FindFriends() {
   const displayName =
     currentUser?.name || localStorage.getItem("userName") || "User";
   const displayHandle =
-    currentUser?.username ||
-    displayName.toLowerCase().replace(/\s+/g, "");
+    currentUser?.username || displayName.toLowerCase().replace(/\s+/g, "");
 
   return (
     <div className="min-h-screen bg-[#f5f6f8] py-6">
@@ -357,27 +414,30 @@ export default function FindFriends() {
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-base font-bold text-default-900 px-1">
-              {searchTerm.trim() ? "Search results" : "People you may know"}
-            </h2>
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-base font-bold text-default-900">
+                {searchTerm.trim() ? "Search results" : "People you may know"}
+              </h2>
+              {searchTerm.trim() && isLoadingAllForSearch && (
+                <span className="text-xs text-default-500">
+                  Loading more people...
+                </span>
+              )}
+            </div>
 
-            {searchTerm.trim() && isSearching ? (
+            {displayedPeople.length === 0 ? (
               <Card className="shadow-none border border-default-200/80 bg-white">
                 <CardBody className="p-8 text-center text-default-500 text-sm">
-                  Searching people...
-                </CardBody>
-              </Card>
-            ) : displayedPeople.length === 0 ? (
-              <Card className="shadow-none border border-default-200/80 bg-white">
-                <CardBody className="p-8 text-center text-default-500 text-sm">
-                  No people match your search.
+                  {searchTerm.trim() && isLoadingAllForSearch
+                    ? "Searching across people..."
+                    : "No people match your search."}
                 </CardBody>
               </Card>
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                   {displayedPeople.map((person) => {
-                    const personId = String(person._id || person.id || "");
+                    const personId = getPersonId(person);
                     const isFollowed = followedIds.includes(personId);
 
                     return (
