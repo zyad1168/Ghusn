@@ -99,6 +99,37 @@ function resolveIconClass(item: NotificationItem): string {
   return "fa-regular fa-comment text-[#1d6ef2]";
 }
 
+function extractNotificationsList(payload: unknown): NotificationItem[] {
+  const root = payload as {
+    data?:
+      | NotificationItem[]
+      | {
+          notifications?: NotificationItem[];
+          items?: NotificationItem[];
+          data?: NotificationItem[];
+        };
+    notifications?: NotificationItem[];
+    items?: NotificationItem[];
+  };
+
+  const candidates = [
+    root?.data && !Array.isArray(root.data) ? root.data.notifications : null,
+    root?.data && !Array.isArray(root.data) ? root.data.items : null,
+    root?.notifications,
+    root?.items,
+    root?.data && !Array.isArray(root.data) ? root.data.data : null,
+    Array.isArray(root?.data) ? root.data : null,
+  ];
+
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      return candidate;
+    }
+  }
+
+  return [];
+}
+
 export default function Notifications() {
   const { userToken } = useContext(AuthContext);
   const token = userToken || localStorage.getItem("userToken");
@@ -108,12 +139,12 @@ export default function Notifications() {
   const [page, setPage] = useState(1);
   const limit = 10;
 
-  const { data, isLoading, isError, isFetching } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["getNotifications", filter, page, limit],
     queryFn: () =>
       axios.get("https://route-posts.routemisr.com/notifications", {
         params: {
-          unread: filter === "unread",
+          ...(filter === "unread" ? { unread: true } : {}),
           page,
           limit,
         },
@@ -157,12 +188,7 @@ export default function Notifications() {
   });
 
   const notifications: NotificationItem[] = useMemo(() => {
-    const raw =
-      data?.data?.data?.notifications ||
-      data?.data?.notifications ||
-      data?.data?.data ||
-      [];
-    const list = Array.isArray(raw) ? raw : [];
+    const list = extractNotificationsList(data?.data);
     if (filter === "unread") {
       return list.filter((item) => !resolveIsRead(item));
     }
@@ -176,10 +202,18 @@ export default function Notifications() {
   if (isError) {
     return (
       <div className="min-h-screen bg-[#f4f5f7] py-6 px-3 sm:px-6">
-        <div className="max-w-5xl mx-auto bg-white rounded-3xl border border-slate-200/80 p-8 text-center">
+        <div className="max-w-5xl mx-auto bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-3">
           <p className="text-sm font-bold text-slate-800">
             Failed to load notifications.
           </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#eef4ff] hover:bg-[#dfeaff] px-4 py-2 text-xs font-bold text-[#1d6ef2] cursor-pointer transition-colors"
+          >
+            <i className="fa-solid fa-rotate-right text-xs"></i>
+            <span>Try again</span>
+          </button>
         </div>
       </div>
     );
@@ -244,10 +278,36 @@ export default function Notifications() {
         </section>
 
         {notifications.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">
-            {filter === "unread"
-              ? "No unread notifications."
-              : "No notifications yet."}
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-6 py-12 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-[#eef4ff] text-[#1d6ef2] flex items-center justify-center mx-auto mb-4">
+              <i className="fa-regular fa-bell text-xl"></i>
+            </div>
+
+            <h3 className="text-base font-extrabold text-slate-900">
+              {filter === "unread"
+                ? "No unread notifications"
+                : "No notifications yet"}
+            </h3>
+
+            <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto leading-relaxed">
+              {filter === "unread"
+                ? "You're all caught up — there are no unread updates right now."
+                : "When someone likes, comments on, or shares your posts, updates will appear here."}
+            </p>
+
+            <button
+              type="button"
+              disabled={isFetching}
+              onClick={() => refetch()}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#eef4ff] hover:bg-[#dfeaff] disabled:opacity-60 px-4 py-2 text-xs font-bold text-[#1d6ef2] cursor-pointer transition-colors"
+            >
+              <i
+                className={`fa-solid fa-rotate-right text-xs ${
+                  isFetching ? "animate-spin" : ""
+                }`}
+              ></i>
+              <span>{isFetching ? "Checking..." : "Check again"}</span>
+            </button>
           </div>
         ) : (
           <div className="space-y-3">
