@@ -170,13 +170,17 @@ export default function AllSuggestedFriends() {
                 const handle =
                   person?.username ||
                   (person?.name || "user").toLowerCase().replace(/\s+/g, "");
+                const profilePath = personId ? `/profile/${personId}` : "/profile";
 
                 return (
                   <div
                     key={personId || `friend-${index}`}
                     className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 hover:bg-slate-50/40 transition-colors"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
+                    <Link
+                      to={profilePath}
+                      className="flex items-start gap-3 min-w-0 flex-1 group"
+                    >
                       <img
                         src={
                           person?.photo ||
@@ -187,7 +191,7 @@ export default function AllSuggestedFriends() {
                       />
                       <div className="min-w-0 space-y-1.5">
                         <div className="leading-snug">
-                          <p className="text-sm font-bold text-slate-900 truncate">
+                          <p className="text-sm font-bold text-slate-900 truncate group-hover:text-[#1d6ef2] group-hover:underline transition-colors">
                             {person?.name || "Unknown User"}
                           </p>
                           <p className="text-xs text-slate-400 truncate">
@@ -198,7 +202,7 @@ export default function AllSuggestedFriends() {
                           {person?.followersCount ?? 0} followers
                         </span>
                       </div>
-                    </div>
+                    </Link>
 
                     <button
                       type="button"

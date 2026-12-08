@@ -122,13 +122,17 @@ export function SuggestedFriendsDesktop({
               const handle =
                 person.username ||
                 (person.name || "user").toLowerCase().replace(/\s+/g, "");
+              const profilePath = personId ? `/profile/${personId}` : "/profile";
 
               return (
                 <div
                   key={personId}
                   className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 hover:bg-slate-50/50 transition-colors"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <Link
+                    to={profilePath}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 group"
+                  >
                     <img
                       src={
                         person.photo ||
@@ -138,14 +142,14 @@ export function SuggestedFriendsDesktop({
                       className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-100"
                     />
                     <div className="min-w-0 leading-tight">
-                      <p className="text-xs font-bold text-slate-900 truncate">
+                      <p className="text-xs font-bold text-slate-900 truncate group-hover:text-[#1d6ef2] group-hover:underline transition-colors">
                         {person.name}
                       </p>
                       <p className="text-[11px] text-slate-400 truncate">
                         @{handle}
                       </p>
                     </div>
-                  </div>
+                  </Link>
 
                   <button
                     type="button"
