@@ -14,12 +14,47 @@ interface SuggestedUser extends User {
   followingCount?: number;
 }
 
+function extractUsersArray(payload: unknown): SuggestedUser[] {
+  const root = payload as {
+    data?:
+      | SuggestedUser[]
+      | {
+          suggestions?: SuggestedUser[];
+          users?: SuggestedUser[];
+          data?: SuggestedUser[];
+          items?: SuggestedUser[];
+        };
+    suggestions?: SuggestedUser[];
+    users?: SuggestedUser[];
+    dataArray?: SuggestedUser[];
+  };
+
+  const candidates = [
+    root?.data && !Array.isArray(root.data) ? root.data.users : null,
+    root?.data && !Array.isArray(root.data) ? root.data.suggestions : null,
+    root?.data && !Array.isArray(root.data) ? root.data.items : null,
+    root?.data && !Array.isArray(root.data) ? root.data.data : null,
+    root?.users,
+    root?.suggestions,
+    Array.isArray(root?.data) ? root.data : null,
+  ];
+
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      return candidate;
+    }
+  }
+
+  return [];
+}
+
 export default function FindFriends() {
   const { userToken } = useContext(AuthContext);
   const token = userToken || localStorage.getItem("userToken");
   const queryClient = useQueryClient();
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [allPeople, setAllPeople] = useState<SuggestedUser[]>([]);
@@ -27,6 +62,13 @@ export default function FindFriends() {
   const [hasMore, setHasMore] = useState(true);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   const { data: profileRes } = useQuery({
     queryKey: ["getProfileData"],
@@ -55,18 +97,47 @@ export default function FindFriends() {
     enabled: !!token,
   });
 
+  const { data: searchRes, isFetching: isSearching } = useQuery({
+    queryKey: ["findFriendsDirectorySearch", debouncedSearch],
+    queryFn: async () => {
+      const endpoints = [
+        {
+          url: "https://route-posts.routemisr.com/users",
+          params: { search: debouncedSearch, q: debouncedSearch, page: 1, limit: 50 },
+        },
+        {
+          url: "https://route-posts.routemisr.com/users/suggestions",
+          params: { search: debouncedSearch, q: debouncedSearch, page: 1, limit: 100 },
+        },
+      ];
+
+      for (const ep of endpoints) {
+        try {
+          const res = await axios.get(ep.url, {
+            params: ep.params,
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const list = extractUsersArray(res.data);
+          if (list.length > 0) {
+            return list;
+          }
+        } catch {
+          // جرب المسار التالي لو الحالي مش متاح
+        }
+      }
+
+      return [];
+    },
+    enabled: !!token && debouncedSearch.length > 0,
+  });
+
   useEffect(() => {
     if (!batchRes) {
       if (page > 1) setHasMore(false);
       return;
     }
 
-    const list: SuggestedUser[] =
-      batchRes?.data?.suggestions ??
-      batchRes?.data?.users ??
-      batchRes?.suggestions ??
-      batchRes?.users ??
-      [];
+    const list = extractUsersArray(batchRes);
 
     if (list.length === 0) {
       setHasMore(false);
@@ -98,7 +169,7 @@ export default function FindFriends() {
 
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !hasMore || isFetching || searchTerm.trim()) return;
+    if (!node || !hasMore || isFetching || debouncedSearch.length > 0) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -111,7 +182,7 @@ export default function FindFriends() {
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, isFetching, searchTerm]);
+  }, [hasMore, isFetching, debouncedSearch]);
 
   const { mutate: mutateFollow, isPending: isFollowingPending } = useMutation({
     mutationFn: (targetUserId: string) =>
@@ -137,18 +208,38 @@ export default function FindFriends() {
   });
 
   const currentUser: SuggestedUser | undefined = profileRes?.data?.data?.user;
+  const currentUserId = String(currentUser?._id || currentUser?.id || "");
 
-  const filteredPeople = useMemo(() => {
+  const displayedPeople = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+
+    if (q) {
+      const apiResults = Array.isArray(searchRes) ? searchRes : [];
+      const mergedMap = new Map<string, SuggestedUser>();
+
+      for (const person of [...apiResults, ...allPeople]) {
+        const id = String(person._id || person.id || "");
+        if (!id || dismissedIds.includes(id)) continue;
+        if (currentUserId && id === currentUserId) continue;
+        if (!mergedMap.has(id)) {
+          mergedMap.set(id, person);
+        }
+      }
+
+      return Array.from(mergedMap.values()).filter((person) => {
+        const nameMatch = person.name?.toLowerCase().includes(q);
+        const usernameMatch = person.username?.toLowerCase().includes(q);
+        return Boolean(nameMatch || usernameMatch);
+      });
+    }
+
     return allPeople.filter((person) => {
-      const id = person._id || person.id || "";
+      const id = String(person._id || person.id || "");
       if (!id || dismissedIds.includes(id)) return false;
-      if (!q) return true;
-      const nameMatch = person.name?.toLowerCase().includes(q);
-      const usernameMatch = person.username?.toLowerCase().includes(q);
-      return Boolean(nameMatch || usernameMatch);
+      if (currentUserId && id === currentUserId) return false;
+      return true;
     });
-  }, [allPeople, searchTerm, dismissedIds]);
+  }, [searchTerm, searchRes, allPeople, dismissedIds, currentUserId]);
 
   function handleInviteClick() {
     navigator.clipboard?.writeText(window.location.origin);
@@ -158,9 +249,15 @@ export default function FindFriends() {
     });
   }
 
-  if (isLoading && allPeople.length === 0) {
+  if (isLoading && allPeople.length === 0 && !searchTerm.trim()) {
     return <LoaderScreen />;
   }
+
+  const displayName =
+    currentUser?.name || localStorage.getItem("userName") || "User";
+  const displayHandle =
+    currentUser?.username ||
+    displayName.toLowerCase().replace(/\s+/g, "");
 
   return (
     <div className="min-h-screen bg-[#f5f6f8] py-6">
@@ -173,15 +270,15 @@ export default function FindFriends() {
                   currentUser?.photo ||
                   "https://pub-3cba56bacf9f4965bbb0989e07dada12.r2.dev/linkedPosts/default-profile.png"
                 }
-                alt={currentUser?.name || "User"}
+                alt={displayName}
                 className="w-12 h-12 rounded-full object-cover"
               />
               <div className="min-w-0">
                 <p className="font-bold text-sm text-default-900 truncate">
-                  {currentUser?.name || "zyad"}
+                  {displayName}
                 </p>
                 <p className="text-xs text-default-500 truncate">
-                  @{currentUser?.username || "zozzzzz"}
+                  @{displayHandle}
                 </p>
               </div>
             </Link>
@@ -261,10 +358,16 @@ export default function FindFriends() {
 
           <div className="space-y-3">
             <h2 className="text-base font-bold text-default-900 px-1">
-              People you may know
+              {searchTerm.trim() ? "Search results" : "People you may know"}
             </h2>
 
-            {filteredPeople.length === 0 ? (
+            {searchTerm.trim() && isSearching ? (
+              <Card className="shadow-none border border-default-200/80 bg-white">
+                <CardBody className="p-8 text-center text-default-500 text-sm">
+                  Searching people...
+                </CardBody>
+              </Card>
+            ) : displayedPeople.length === 0 ? (
               <Card className="shadow-none border border-default-200/80 bg-white">
                 <CardBody className="p-8 text-center text-default-500 text-sm">
                   No people match your search.
@@ -273,8 +376,8 @@ export default function FindFriends() {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                  {filteredPeople.map((person) => {
-                    const personId = person._id || person.id || "";
+                  {displayedPeople.map((person) => {
+                    const personId = String(person._id || person.id || "");
                     const isFollowed = followedIds.includes(personId);
 
                     return (
@@ -340,14 +443,16 @@ export default function FindFriends() {
                   })}
                 </div>
 
-                <div
-                  ref={sentinelRef}
-                  className="py-4 flex items-center justify-center min-h-10"
-                >
-                  {isFetching && hasMore && (
-                    <span className="w-5 h-5 border-2 border-[#1d6ef2] border-t-transparent rounded-full animate-spin"></span>
-                  )}
-                </div>
+                {!searchTerm.trim() && (
+                  <div
+                    ref={sentinelRef}
+                    className="py-4 flex items-center justify-center min-h-10"
+                  >
+                    {isFetching && hasMore && (
+                      <span className="w-5 h-5 border-2 border-[#1d6ef2] border-t-transparent rounded-full animate-spin"></span>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>
