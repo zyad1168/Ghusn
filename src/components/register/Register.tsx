@@ -45,9 +45,7 @@ const registerSchema = zod
         /[@$!%*?&^#()_\-+=]/,
         "Add at least one special symbol (such as @, #, $, %, !, *).",
       ),
-    rePassword: zod
-      .string()
-      .nonempty("Please confirm your password."),
+    rePassword: zod.string().nonempty("Please confirm your password."),
     dateOfBirth: zod
       .string()
       .nonempty("Please select your date of birth.")
@@ -71,7 +69,8 @@ const registerSchema = zod
   })
   .refine((obj) => obj.password === obj.rePassword, {
     path: ["rePassword"],
-    message: "The two passwords don't match. Please type the same password again.",
+    message:
+      "The two passwords don't match. Please type the same password again.",
   });
 
 type RegisterFormValues = zod.infer<typeof registerSchema>;
@@ -493,8 +492,8 @@ export default function Register() {
                 </motion.div>
 
                 <p className="text-[11px] text-slate-400 leading-relaxed pt-0.5">
-                  People on Ghusn can find you by your name and username. You can
-                  change your photo and password later in Settings.
+                  People on Ghusn can find you by your name and username. You
+                  can change your photo and password later in Settings.
                 </p>
 
                 <motion.button

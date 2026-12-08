@@ -86,7 +86,8 @@ export default function Profile() {
     enabled: !!token,
   });
 
-  const currentLoggedUser: ProfileUser | undefined = meData?.data?.data?.user;
+  const currentLoggedUser: ProfileUser | undefined =
+    meData?.data?.data?.user ?? meData?.data?.user;
   const loggedUserId = String(
     currentLoggedUser?._id || currentLoggedUser?.id || "",
   );
@@ -207,14 +208,25 @@ export default function Profile() {
     );
   }
 
-  const allPosts: IPost[] = postsData?.data?.data?.posts ?? [];
+  const rawPosts =
+    postsData?.data?.data?.posts ??
+    postsData?.data?.posts ??
+    (Array.isArray(postsData?.data?.data) ? postsData.data.data : []);
+  const allPosts: IPost[] = Array.isArray(rawPosts) ? rawPosts : [];
+
   const userPosts = allPosts.filter((post) => {
-    const authorId = String(post.user?._id || "");
+    const p = post as IPost & { id?: string; userId?: string };
+    const authorId = String(
+      p.user?._id || (p.user as { id?: string } | undefined)?.id || p.userId || "",
+    );
     return authorId && targetUserId && authorId === targetUserId;
   });
-  const savedPosts = allPosts.filter((post) =>
-    savedPostIds.includes(String(post._id || post.id || "")),
-  );
+
+  const savedPosts = allPosts.filter((post) => {
+    const p = post as IPost & { id?: string };
+    return savedPostIds.includes(String(p._id || p.id || ""));
+  });
+
   const displayedPosts =
     !isOwnProfile || activeTab === "my-posts" ? userPosts : savedPosts;
   const displayedCount =
@@ -465,7 +477,8 @@ export default function Profile() {
         ) : (
           <div className="space-y-4">
             {displayedPosts.map((post) => {
-              const postId = String(post._id || post.id || "");
+              const p = post as IPost & { id?: string };
+              const postId = String(p._id || p.id || "");
               return (
                 <PostCard
                   key={postId}
