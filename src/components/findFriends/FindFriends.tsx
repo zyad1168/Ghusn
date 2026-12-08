@@ -14,8 +14,8 @@ interface SuggestedUser extends User {
   followingCount?: number;
 }
 
-function getPersonId(person: SuggestedUser): string {
-  return String(person._id || person.id || "");
+function getPersonId(person?: Partial<SuggestedUser> | null): string {
+  return String(person?._id || person?.id || "");
 }
 
 function extractUsersArray(payload: unknown): SuggestedUser[] {
@@ -283,7 +283,7 @@ export default function FindFriends() {
   });
 
   const currentUser: SuggestedUser | undefined = profileRes?.data?.data?.user;
-  const currentUserId = getPersonId(currentUser || {});
+  const currentUserId = getPersonId(currentUser);
 
   const displayedPeople = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
